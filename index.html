@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendário Master - Sorocaba & Bento</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root { --primary: #003366; --bg: #f1f5f9; --today: #003366; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); padding: 10px; color: #1e293b; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; background: white; padding: 15px; border-radius: 12px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .header h2 { font-size: 1.2rem; text-transform: capitalize; }
+
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+        .day-header { text-align: center; font-weight: bold; color: #64748b; padding: 5px; text-transform: uppercase; font-size: 0.7rem; }
+
+        .day { min-height: 160px; background: white; border-radius: 10px; display: flex; flex-direction: column; transition: 0.2s; position: relative; box-shadow: 0 1px 3px rgba(0,0,0,0.1); overflow: hidden; }
+        .day.future { cursor: pointer; }
+        .day.past { opacity: 0.4; filter: grayscale(0.5); cursor: not-allowed; background: #e2e8f0; }
+        .day.today { border: 3px solid var(--today); background: #eff6ff; cursor: pointer; }
+        
+        .day-number { position: absolute; top: 5px; left: 8px; font-size: 1.1rem; font-weight: 800; z-index: 10; color: #334155; pointer-events: none; }
+
+        .events-container { display: flex; flex-direction: column; height: 100%; width: 100%; }
+        .event-block { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 5px; border-bottom: 1px solid rgba(0,0,0,0.05); min-height: 75px; }
+        .event-bg { position: absolute; inset: 0; opacity: 0.25; }
+        .event-content { position: relative; z-index: 2; font-weight: bold; display: flex; flex-direction: column; align-items: center; width: 95%; }
+        
+        .event-img-small { max-height: 45px; max-width: 55px; object-fit: contain; }
+        .event-icon-small { font-size: 1.8rem; opacity: 0.7; }
+        .event-title { font-size: 10px; color: #000; line-height: 1.1; margin-top: 2px; }
+
+        .event-actions { display: flex; gap: 8px; margin-top: 4px; }
+        .action-btn { background: white; border: none; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+        .info-btn { color: #003366; }
+        .del-btn { color: #dc2626; }
+
+        .modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 15px; width: 90%; max-width: 400px; z-index: 1000; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+        .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(3px); z-index: 999; }
+        
+        input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; }
+        .btn { padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        .btn-main { background: var(--primary); color: white; }
+
+        .info-img { max-width: 180px; display: block; margin: 15px auto; border-radius: 8px; }
+
+        @media (max-width: 768px) { .calendar-grid { grid-template-columns: repeat(2, 1fr); } .day-header { display: none; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <button onclick="changeMonth(-1)" class="btn" style="width:auto; margin-top:0">◀</button>
+        <h2 id="monthTitle">Mês</h2>
+        <button onclick="changeMonth(1)" class="btn" style="width:auto; margin-top:0">▶</button>
+    </div>
+    <div class="calendar-grid" id="calendar"></div>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeModals()"></div>
+
+<div id="modalAdd" class="modal">
+    <h3>Novo Evento</h3>
+    <input type="text" id="eventDesc" placeholder="O que tem hoje?">
+    <input type="text" id="eventTime" placeholder="Horário">
+    <div style="display:flex; align-items:center; gap:10px;">
+        <span>Cor:</span><input type="color" id="eventColor" value="#3b82f6" style="width:50px;">
+    </div>
+    <input type="text" id="eventImgUrl" placeholder="Link da imagem (URL)">
+    <button class="btn btn-main" onclick="saveEvent()">Salvar Evento</button>
+    <button class="btn" style="background:#eee" onclick="closeModals()">Cancelar</button>
+</div>
+
+<div id="modalView" class="modal">
+    <h3 id="viewTitle">Detalhes</h3>
+    <hr style="margin: 10px 0; opacity: 0.1;">
+    <p id="viewTime" style="font-weight:bold; color: #555;"></p>
+    <img id="viewImg" src="" class="info-img" style="display:none;">
+    <p id="viewFullDesc" style="margin-top:10px; text-align:center; font-size: 14px;"></p>
+    <button class="btn btn-main" onclick="closeModals()">Fechar</button>
+</div>
+
+<script>
+    let currentData = new Date();
+    let userEvents = JSON.parse(localStorage.getItem('cal_v7_final')) || {};
+    let selectedDate = "";
+
+    const holidays = {
+        "01-01": { n: "Ano Novo", c: "#22c55e", i: "fa-champagne-glasses" },
+        "25-01": { n: "Aniv. de São Paulo", c: "#64748b", i: "fa-city" },
+        "21-04": { n: "Tiradentes", c: "#f59e0b", i: "fa-monument" },
+        "01-05": { n: "Dia do Trabalho", c: "#6366f1", i: "fa-hammer" },
+        "12-06": { n: "Dia dos Namorados", c: "#f43f5e", i: "fa-heart" },
+        "09-07": { n: "Rev. Constitucionalista", c: "#334155", i: "fa-building-columns" },
+        "19-07": { n: "Dia do Futebol", c: "#15803d", i: "fa-futbol" },
+        "15-08": { n: "Aniversário de Sorocaba", c: "#0ea5e9", i: "fa-location-dot" },
+        "07-09": { n: "Independência", c: "#166534", i: "fa-flag" },
+        "14-09": { n: "São Bento (1913)", c: "#003366", i: "fa-shield-halved" },
+        "12-10": { n: "Nsa. Aparecida / Criança", c: "#8b5cf6", i: "fa-child" },
+        "15-10": { n: "Dia dos Professores", c: "#d946ef", i: "fa-apple-whole" },
+        "28-10": { n: "Servidor Público", c: "#64748b", i: "fa-briefcase" },
+        "02-11": { n: "Finados", c: "#475569", i: "fa-dove" },
+        "15-11": { n: "Procl. República", c: "#10b981", i: "fa-landmark" },
+        "20-11": { n: "Consciência Negra", c: "#78350f", i: "fa-fist-raised" },
+        "25-12": { n: "Natal", c: "#ef4444", i: "fa-holly-berry" }
+    };
+
+    function getIcon(text) {
+        text = text.toLowerCase();
+        if (text.includes('prova')) return 'fa-book-open';
+        if (text.includes('jogo')) return 'fa-futbol';
+        if (text.includes('estudar')) return 'fa-laptop-code';
+        if (text.includes('churras')) return 'fa-fire-burner';
+        return 'fa-calendar-check';
+    }
+
+    function renderCalendar() {
+        const cal = document.getElementById('calendar');
+        cal.innerHTML = "";
+        const year = currentData.getFullYear();
+        const month = currentData.getMonth();
+        const realToday = new Date(); realToday.setHours(0,0,0,0);
+
+        document.getElementById('monthTitle').innerText = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(currentData);
+        ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].forEach(d => cal.innerHTML += `<div class="day-header">${d}</div>`);
+
+        const firstDay = new Date(year, month, 1).getDay();
+        const lastDate = new Date(year, month + 1, 0).getDate();
+
+        for (let i = 0; i < firstDay; i++) cal.innerHTML += `<div class="day-empty"></div>`;
+
+        for (let d = 1; d <= lastDate; d++) {
+            const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            const holidayKey = `${String(d).padStart(2, '0')}-${String(month + 1).padStart(2, '0')}`;
+            const thisDate = new Date(year, month, d);
+            thisDate.setHours(0,0,0,0);
+
+            const isPast = thisDate < realToday;
+            const isToday = thisDate.getTime() === realToday.getTime();
+            
+            let dayHtml = `<div class="day ${isPast ? 'past' : (isToday ? 'today' : 'future')}" onclick="openAdd('${dateStr}', ${isPast})">
+                            <span class="day-number">${d}</span>
+                            <div class="events-container">`;
+            
+            let items = [];
+            if (holidays[holidayKey]) items.push({ desc: holidays[holidayKey].n, color: holidays[holidayKey].c, icon: holidays[holidayKey].i, type: 'h' });
+            if (userEvents[dateStr]) userEvents[dateStr].forEach((ev, idx) => items.push({ ...ev, type: 'e', id: idx }));
+
+            items.forEach(item => {
+                const color = item.color || "#ccc";
+                const icon = item.icon || getIcon(item.desc);
+                dayHtml += `
+                <div class="event-block">
+                    <div class="event-bg" style="background-color: ${color}"></div>
+                    <div class="event-content">
+                        ${item.img ? `<img src="${item.img}" class="event-img-small">` : `<i class="fa-solid ${icon} event-icon-small" style="color:${color}"></i>`}
+                        <div class="event-title">${item.desc}</div>
+                        <div class="event-actions">
+                            <button class="action-btn info-btn" onclick="viewDetails(event, '${item.desc}', '${item.time || 'O dia todo'}', '${item.img || ''}')"><i class="fa-solid fa-info"></i></button>
+                            ${item.type === 'e' && !isPast ? `<button class="action-btn del-btn" onclick="deleteEvent(event, '${dateStr}', ${item.id})"><i class="fa-solid fa-trash"></i></button>` : ''}
+                        </div>
+                    </div>
+                </div>`;
+            });
+
+            dayHtml += `</div></div>`;
+            cal.innerHTML += dayHtml;
+        }
+    }
+
+    function openAdd(date, isPast) { 
+        if (isPast) return;
+        selectedDate = date; 
+        document.getElementById('modalAdd').style.display = 'block'; 
+        document.getElementById('overlay').style.display = 'block'; 
+    }
+
+    function viewDetails(e, title, time, img) {
+        e.stopPropagation();
+        document.getElementById('viewTitle').innerText = title;
+        document.getElementById('viewTime').innerText = "⏰ " + time;
+        const imgEl = document.getElementById('viewImg');
+        if (img) { imgEl.src = img; imgEl.style.display = "block"; } else { imgEl.style.display = "none"; }
+        document.getElementById('modalView').style.display = 'block'; 
+        document.getElementById('overlay').style.display = 'block'; 
+    }
+    
+    function closeModals() { document.querySelectorAll('.modal, .overlay').forEach(el => el.style.display = 'none'); }
+
+    function saveEvent() {
+        const desc = document.getElementById('eventDesc').value;
+        const time = document.getElementById('eventTime').value;
+        const color = document.getElementById('eventColor').value;
+        const img = document.getElementById('eventImgUrl').value;
+        if (!desc) return;
+        if (!userEvents[selectedDate]) userEvents[selectedDate] = [];
+        userEvents[selectedDate].push({ desc, time, color, img });
+        localStorage.setItem('cal_v7_final', JSON.stringify(userEvents));
+        renderCalendar(); closeModals();
+        document.getElementById('eventDesc').value = "";
+    }
+
+    function deleteEvent(e, date, idx) { e.stopPropagation(); userEvents[date].splice(idx, 1); if (userEvents[date].length === 0) delete userEvents[date]; localStorage.setItem('cal_v7_final', JSON.stringify(userEvents)); renderCalendar(); }
+    function changeMonth(s) { currentData.setMonth(currentData.getMonth() + s); renderCalendar(); }
+    renderCalendar();
+</script>
+</body>
+</html>
